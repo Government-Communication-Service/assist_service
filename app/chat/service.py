@@ -37,6 +37,7 @@ from app.chat.cache_control import apply_compaction_aware_cache_control
 from app.chat.constants import DELETION_NOTICE, STREAM_HEADERS
 from app.chat.exceptions import DocumentAccessError, UseCaseIdMalformedError, UseCaseNotFoundError
 from app.chat.prompts import build_chat_system_prompt, build_turn_context_block
+from app.chat.queries import get_chat_history
 from app.chat.schemas import (
     ChatBasicResponse,
     ChatCreateInput,
@@ -69,6 +70,7 @@ from app.config import (
     CHAT_THINKING_LEVEL,
     LLM_CHAT_RESPONSE_MODEL,
     TEST_USER_GROUPS,
+    settings,
 )
 from app.database.database_exception import DatabaseError, DatabaseExceptionErrorCode
 from app.database.db_operations import DbOperations
@@ -552,8 +554,11 @@ async def chat_create_message(chat: Chat, input_data: ChatCreateMessageInput, db
     messages = []
     parent_message_id = None
 
+    compaction = await get_latest_compaction(chat_id, db_session)
     if not input_data.initial_call:
-        messages = message_repo.get_by_chat(chat_id)
+        use_summary = compaction is not None and settings.compaction_use_conversation_summary
+        compacted_up_to = compaction.up_to_message_id if use_summary else None
+        messages = await get_chat_history(db_session, chat_id, compacted_up_to)
         parent_message_id = messages[-1].id
 
     # If the previous request created this exact user message but never got a reply (e.g. the
@@ -641,13 +646,12 @@ async def chat_create_message(chat: Chat, input_data: ChatCreateMessageInput, db
             document_uuids=documents_to_save,
         )
         await _check_document_access(db_session, save_rag_request)
-        await _save_chat_documents(db_session, m_user, save_rag_request)
+        await _save_chat_document_mappings(db_session, m_user, save_rag_request)
 
     # extend document expiry time and update last_used time
     if rag_request.document_uuids:
         await _extend_document_expiry_and_last_used_time(rag_request, db_session)
 
-    compaction = await get_latest_compaction(chat_id, db_session)
     formatted_messages = prepare_message_objects_for_llm(messages + [m_user], compaction=compaction)
 
     # Excludes m_user: compaction can't touch the current turn, so it shouldn't count toward the threshold.
@@ -875,7 +879,7 @@ async def _record_tool_calls(message_id: int, records: list[ToolCallRecord]) -> 
         logger.error(f"Failed to record tool calls for message ID {message_id}: {e!r}")
 
 
-async def _save_chat_documents(db_session: AsyncSession, user_message: Message, rag_request: RagRequest):
+async def _save_chat_document_mappings(db_session: AsyncSession, user_message: Message, rag_request: RagRequest):
     """
     Saves documents referenced in chat message to the database.
     """

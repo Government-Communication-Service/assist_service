@@ -529,7 +529,6 @@ def mock_message_table(mocker):
     mock_message.content = "some-content"
     mock_message_table_instance.create.return_value = mock_message
     mock_message_table_instance.update.return_value = mock_message
-    mock_message_table_instance.get_by_chat.return_value = []
 
     return mock_message_table_instance
 

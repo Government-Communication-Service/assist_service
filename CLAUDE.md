@@ -103,6 +103,8 @@ The project skills are in `.claude/skills/`: `alembic-migration` (use it for eve
 
 Always use type hints. In new code, use 3.12 types: str | None not Optional[str]; list[str] not List[str]. Google style (public) or one-line (private) docstrings. Avoid narrative comments - comment only to warn about non-obvious risks. Keep non-runtime code (scripts and evals) out of app/ and in scripts/.
 
+Relative imports (`from ..opensearch import ...`) are a smell: when you edit a file that has them, change them to absolute `app.` imports.
+
 ## Pull Requests
 
 Title: `Type(scope): summary`, e.g. `Fix(chat): stop duplicate citations`.

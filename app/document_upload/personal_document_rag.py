@@ -3,8 +3,7 @@ from dataclasses import dataclass
 
 from app.config import UPLOADED_DOCUMENTS_MAX_RESULT_CHARS
 from app.document_upload.constants import PERSONAL_DOCUMENTS_INDEX_NAME
-
-from ..opensearch import AsyncOpenSearchOperations
+from app.opensearch import AsyncOpenSearchOperations
 
 logger = logging.getLogger(__name__)
 
