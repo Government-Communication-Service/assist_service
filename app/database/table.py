@@ -14,6 +14,7 @@ from app.database.database_exception import (
     DatabaseError,
     DatabaseExceptionErrorCode,
 )
+from app.database.database_url import async_connect_args, async_database_url, database_url
 from app.database.models import (
     LLM,
     AuthSession,
@@ -31,8 +32,6 @@ from app.database.models import (
     UserGroup,
     UserPrompt,
 )
-
-from .database_url import async_database_url, database_url
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +65,7 @@ class AsyncEngineProvider:
         if AsyncEngineProvider.__engine is None:
             AsyncEngineProvider.__engine = create_async_engine(
                 async_database_url(),
+                connect_args=async_connect_args(),
                 hide_parameters=True,
                 pool_size=settings.db_pool_size,
                 max_overflow=settings.db_max_overflow,

@@ -30,6 +30,10 @@ services:
       - PYTHONUNBUFFERED=1
       - POSTGRES_DB=${POSTGRES_DB}
       - TEST_POSTGRES_DB=${TEST_POSTGRES_DB}
+      # The local Postgres has no TLS and the local OpenSearch node is self-signed.
+      # The app verifies both by default; .env can override these.
+      - POSTGRES_VERIFY_SSL=${POSTGRES_VERIFY_SSL:-false}
+      - OPENSEARCH_VERIFY_CERTS=${OPENSEARCH_VERIFY_CERTS:-false}
     command: >
       sh -c "
       cd app/alembic && alembic upgrade head && \

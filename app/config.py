@@ -10,6 +10,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from app.certs import AMAZON_TRUST_SERVICES_BUNDLE_PATH
+
 
 class ThinkingLevel(str, Enum):
     """Effort level for Sonnet 5.5 adaptive thinking on the main chat endpoint.
@@ -73,6 +75,9 @@ class AppSettings(BaseSettings):
     postgres_user: str = "postgres"
     postgres_host: str = "postgres"
     postgres_port: int = 5432
+    # Verify the server certificate and hostname against the RDS CA bundle (sslmode=verify-full).
+    # docker-compose and CI set this false: their Postgres has no TLS.
+    postgres_verify_ssl: bool = True
     # Async engine pool, per worker: up to db_pool_size + db_max_overflow connections.
     # Sync engines keep SQLAlchemy's defaults (5 + 10).
     db_pool_size: int = 10
@@ -90,6 +95,9 @@ class AppSettings(BaseSettings):
     opensearch_host: str = "opensearch-node1"
     opensearch_port: int = 9200
     opensearch_disable_ssl: bool = False
+    # Verify the server certificate and hostname against the Amazon Trust Services roots.
+    # docker-compose sets this false: the local node uses a self-signed certificate.
+    opensearch_verify_certs: bool = True
     sync_central_indexes_on_startup: bool = False
     # When True, OpenSearch is stubbed out: the boot-time connection check is
     # skipped and clients return empty results. Lets the app run
@@ -470,6 +478,12 @@ class AppSettings(BaseSettings):
             )
         return tuple(sources)
 
+
+# boto3 trusts only the Amazon Trust Services roots unless PIN_AMAZON_CA_BUNDLE=false.
+# Read from the process environment (not .env) before AppSettings, because its Secrets Manager
+# source creates a boto3 client and botocore reads AWS_CA_BUNDLE when a client is created.
+if os.environ.get("PIN_AMAZON_CA_BUNDLE", "true").lower() not in {"0", "false", "no", "off"}:
+    os.environ["AWS_CA_BUNDLE"] = str(AMAZON_TRUST_SERVICES_BUNDLE_PATH)
 
 settings = AppSettings()
 

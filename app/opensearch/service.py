@@ -7,6 +7,7 @@ from opensearchpy import AsyncOpenSearch, OpenSearch
 from opensearchpy.exceptions import RequestError, TransportError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.certs import AMAZON_TRUST_SERVICES_BUNDLE_PATH
 from app.config import (
     OPENSEARCH_DISABLE_SSL,
     OPENSEARCH_HOST,
@@ -75,6 +76,22 @@ def normalise_string(string):
     return string
 
 
+def _tls_options() -> dict[str, bool | str]:
+    """TLS options shared by the sync and async clients."""
+    if settings.opensearch_verify_certs:
+        return {
+            "use_ssl": not OPENSEARCH_DISABLE_SSL,
+            "verify_certs": True,
+            "ca_certs": str(AMAZON_TRUST_SERVICES_BUNDLE_PATH),
+        }
+    return {
+        "use_ssl": not OPENSEARCH_DISABLE_SSL,
+        "verify_certs": False,
+        "ssl_assert_hostname": False,
+        "ssl_show_warn": False,
+    }
+
+
 class OpenSearchClient:
     _instance = None
 
@@ -87,10 +104,7 @@ class OpenSearchClient:
             cls._instance = OpenSearch(
                 hosts=[{"host": OPENSEARCH_HOST, "port": OPENSEARCH_PORT}],
                 http_auth=(OPENSEARCH_USER, settings.opensearch_password.get_secret_value()),
-                use_ssl=not OPENSEARCH_DISABLE_SSL,
-                verify_certs=False,
-                ssl_assert_hostname=False,
-                ssl_show_warn=False,
+                **_tls_options(),
             )
         return cls._instance
 
@@ -107,10 +121,7 @@ def create_async_client():
     return AsyncOpenSearch(
         hosts=[{"host": OPENSEARCH_HOST, "port": int(OPENSEARCH_PORT)}],
         http_auth=(OPENSEARCH_USER, settings.opensearch_password.get_secret_value()),
-        use_ssl=not OPENSEARCH_DISABLE_SSL,
-        verify_certs=False,
-        ssl_assert_hostname=False,
-        ssl_show_warn=False,
+        **_tls_options(),
     )
 
 

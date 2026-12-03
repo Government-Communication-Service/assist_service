@@ -16,6 +16,13 @@ ollama/*
 .dev.env
 *.env
 *.pem
+# app/certs holds public CA certificates only (see app/certs/README.md). Everything else
+# in it is ignored, so a private key can't be committed there by accident.
+app/certs/*
+!app/certs/__init__.py
+!app/certs/README.md
+!app/certs/amazon-trust-services.crt
+!app/certs/rds-global-bundle.crt
 gcs-llm-02.pem
 .DS_Store
 tests_local
