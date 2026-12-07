@@ -1,4 +1,4 @@
-# Image for the ECS preview environment (infra/).
+# Image for the ECS environments (infra/).
 #
 # Differs from the local-dev Dockerfile: no DEBUG_MODE/debugpy, no
 # bind-mounted source, entrypoint baked in as ENTRYPOINT (not set via the ECS
@@ -16,6 +16,8 @@ ENV PANDOC_SHA256=52b25f0115517e32047a06d821e63729108027bd06d9605fe8eac0fa83e0bf
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# DEFAULT:PQ adds hybrid post-quantum key exchange (X25519MLKEM768) to the system crypto
+# policy that OpenSSL follows, for boto3 and gunicorn. Classical key exchange stays as a fallback.
 RUN dnf -y update && \
     dnf -y install \
     gzip \
@@ -26,7 +28,10 @@ RUN dnf -y update && \
     file \
     file-devel \
     mesa-libGL \
+    openssl \
+    crypto-policies-scripts \
     shadow-utils && \
+    update-crypto-policies --set DEFAULT:PQ && \
     dnf clean all
 
 # Install pandoc from binary, checksum-verified
@@ -58,8 +63,9 @@ RUN uv sync --frozen --no-cache --no-dev
 COPY app ./app
 COPY logging.ini ./
 
-# Entrypoint runs migrations then starts the server.
-COPY infra/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# Entrypoint modes: serve (default), migrate, init-db.
+COPY infra/container/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY infra/container/*.py /opt/assist/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 RUN groupadd -r app && useradd -r -g app app && chown -R app:app /app
