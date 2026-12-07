@@ -106,6 +106,13 @@ analysis = [
 [tool.uv]
 # The app is run from source, not installed as a package.
 package = false
+# Security floors for transitive dependencies. Remove an entry once its parent requires the fixed version.
+constraint-dependencies = [
+    # CVE-2026-144352 and others. Pulled in by torch -> filelock,
+    # unstructured-inference -> huggingface-hub -> filelock,
+    # and pre-commit (dev) -> virtualenv -> filelock.
+    "filelock>=4.3.0",
+]
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
