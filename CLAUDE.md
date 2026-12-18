@@ -118,7 +118,7 @@ You cannot push or open PRs but you can edit the description when asked. Put eve
 </details>
 ```
 
-If the PR adds a migration, put 🗃️ after the type in the title (`Feat(chat): 🗃️ Remember chat options`). The description becomes the squash commit body, so end it with `Migration: <revision ID>`, one line per revision, after `</details>`, so git reads it as a trailer.
+If the PR adds a migration, put 🪿 after the type in the title (`Feat(chat): 🪿 Remember chat options`). The description becomes the squash commit body, so end it with `Migration: <revision ID>`, one line per revision, after `</details>`, so git reads it as a trailer.
 
 ## Deployment
 
