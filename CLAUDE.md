@@ -97,7 +97,7 @@ Long chats are compacted in the background (`app/compaction`): history is replac
 
 ## Skills
 
-The project skills are in `.claude/skills/`: `alembic-migration` (use it for every migration), `api-test`, `local-postgres-db`, `bedrock-usage`, `write-intent-docs` and `run-evaluation` (user-invoked only).
+The project skills are in `.claude/skills/`: `alembic-migration` (use it for every migration), `api-test`, `local-postgres-db`, `bedrock-usage`, `bugsnag`, `write-intent-docs` and `run-evaluation` (user-invoked only).
 
 ## Style
 
