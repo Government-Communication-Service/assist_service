@@ -49,7 +49,7 @@ CONVERSATION_COMPACTION_SHORTER_INSTRUCTION = """
 IMPORTANT: a previous attempt at this summary was too long and was cut off before it
 finished. Write it again, noticeably more concise: keep decisions, concrete specifics, agreed
 wording and outstanding tasks, but compress background and discussion to a line or two each.
-It must be complete and fit comfortably within {max_tokens} tokens."""
+It must be complete and fit comfortably within {target_tokens} tokens."""
 
 
 def build_compaction_summary_message(summary: str) -> str:

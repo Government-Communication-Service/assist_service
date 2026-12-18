@@ -15,6 +15,7 @@ only comes into effect when the summary is written to the database.
 import asyncio
 import json
 import logging
+from contextlib import aclosing
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -23,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bedrock import BedrockHandler, RunMode
+from app.bedrock.bedrock_stream import StreamDone
 from app.bedrock.call_log import LlmCallContext
 from app.compaction.prompts import (
     CONVERSATION_COMPACTION_INSTRUCTION,
@@ -202,16 +204,24 @@ async def _invoke_compaction(
     chat_id: int,
     system: str | list | None,
     extra_api_kwargs: Optional[dict],
-):
-    """Send the chat prefix plus the compaction instruction as the final user turn."""
+) -> StreamDone:
+    """Send the chat prefix plus the compaction instruction as the final user turn.
+
+    Streamed because a long summary can take longer than the time limit on non-streaming calls.
+    """
     messages = [*formatted_messages, {"role": "user", "content": instruction}]
-    return await bedrock_handler.invoke_async(
+    events = bedrock_handler.stream_events(
         messages,
         context=LlmCallContext(purpose="compaction", chat_id=chat_id),
         system=system,
         max_tokens=settings.compaction_max_summary_tokens,
         **(extra_api_kwargs or {}),
     )
+    async with aclosing(events):
+        async for event in events:
+            if isinstance(event, StreamDone):
+                return event
+    raise RuntimeError(f"Compaction stream for chat {chat_id} ended without a complete response")
 
 
 async def compact_chat(
@@ -265,22 +275,25 @@ async def compact_chat(
             return None
 
         bedrock_handler = BedrockHandler(llm=llm_obj, mode=RunMode.ASYNC)
-        response = await _invoke_compaction(
+        result = await _invoke_compaction(
             bedrock_handler, formatted_messages, CONVERSATION_COMPACTION_INSTRUCTION, chat_id, system, extra_api_kwargs
         )
 
-        if response.stop_reason == "max_tokens":
+        if result.message.stop_reason == "max_tokens":
             logger.warning(
                 f"Compaction for chat {chat_id} hit max_tokens, retrying with a request for a shorter summary"
             )
             shorter_instruction = (
                 CONVERSATION_COMPACTION_INSTRUCTION
-                + CONVERSATION_COMPACTION_SHORTER_INSTRUCTION.format(max_tokens=settings.compaction_max_summary_tokens)
+                + CONVERSATION_COMPACTION_SHORTER_INSTRUCTION.format(
+                    target_tokens=settings.compaction_max_summary_tokens // 2
+                )
             )
-            response = await _invoke_compaction(
+            result = await _invoke_compaction(
                 bedrock_handler, formatted_messages, shorter_instruction, chat_id, system, extra_api_kwargs
             )
 
+        response = result.message
         summary = "".join(block.text for block in response.content if getattr(block, "type", None) == "text")
         # Tools are still offered to this call (changing tool_choice would invalidate the message
         # cache), so the model can reply with a preamble plus a tool_use, or run out of tokens.
@@ -300,7 +313,7 @@ async def compact_chat(
             summary_tokens=response.usage.output_tokens,
             summary_cache_read_tokens=getattr(response.usage, "cache_read_input_tokens", 0),
             summary_cache_write_tokens=getattr(response.usage, "cache_creation_input_tokens", 0),
-            llm_internal_response_id=response.llm_internal_response_id,
+            llm_internal_response_id=result.llm_internal_response_id,
         )
         async with async_db_session() as db_session:
             db_session.add(compaction)

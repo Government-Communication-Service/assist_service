@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.bedrock.bedrock_stream import StreamDone, StreamStarted, StreamText
 from app.compaction.prompts import CONVERSATION_COMPACTION_INSTRUCTION
 from app.compaction.service import compact_chat
 from app.config import settings
@@ -85,10 +86,18 @@ def make_session(previous_compaction=None, lock_acquired=True):
     return session
 
 
-async def run_compaction(invoke_async, session=None, up_to_message_id=2, extra_api_kwargs=None):
+async def run_compaction(model_call, session=None, up_to_message_id=2, extra_api_kwargs=None):
+    """Run compact_chat with `model_call(messages, **params)` supplying each streamed response."""
     session = session or make_session()
+
+    async def stream_events(messages, **kwargs):
+        yield StreamStarted()
+        response = await model_call(messages, **kwargs)
+        yield StreamText(response.content[0].text)
+        yield StreamDone(response, llm_internal_response_id=response.llm_internal_response_id)
+
     handler = MagicMock()
-    handler.invoke_async = invoke_async
+    handler.stream_events = stream_events
 
     with patch("app.compaction.service.async_db_session", lambda: fake_session(session)):
         with patch("app.compaction.service.BedrockHandler", return_value=handler):
@@ -107,11 +116,11 @@ async def run_compaction(invoke_async, session=None, up_to_message_id=2, extra_a
 @pytest.mark.asyncio
 async def test_sends_the_chat_prefix_unchanged():
     """The leading messages must be byte-identical to what the chat call sent."""
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
 
-    await run_compaction(invoke_async)
+    await run_compaction(model_call)
 
-    sent_messages = invoke_async.call_args.args[0]
+    sent_messages = model_call.call_args.args[0]
     assert sent_messages[: len(FORMATTED_MESSAGES)] == FORMATTED_MESSAGES
 
 
@@ -119,11 +128,11 @@ async def test_sends_the_chat_prefix_unchanged():
 async def test_appends_only_the_instruction_as_a_final_user_turn():
     """Compaction is decoupled from the current turn now — no reply is appended, because the
     current turn's prompt and reply are never part of what is being summarised."""
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
 
-    await run_compaction(invoke_async)
+    await run_compaction(model_call)
 
-    sent_messages = invoke_async.call_args.args[0]
+    sent_messages = model_call.call_args.args[0]
     assert len(sent_messages) == len(FORMATTED_MESSAGES) + 1
     assert sent_messages[:-1] == FORMATTED_MESSAGES
     assert sent_messages[-1] == {"role": "user", "content": CONVERSATION_COMPACTION_INSTRUCTION}
@@ -135,35 +144,35 @@ async def test_does_not_override_the_system_prompt():
 
     The summarisation instruction has to travel in the appended user turn instead.
     """
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
 
-    await run_compaction(invoke_async)
+    await run_compaction(model_call)
 
-    assert invoke_async.call_args.kwargs["system"] is SYSTEM_BLOCKS
+    assert model_call.call_args.kwargs["system"] is SYSTEM_BLOCKS
 
 
 @pytest.mark.asyncio
 async def test_passes_thinking_kwargs_through_so_the_request_shape_matches():
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
 
-    await run_compaction(invoke_async, extra_api_kwargs={"thinking": {"type": "between_tools"}})
+    await run_compaction(model_call, extra_api_kwargs={"thinking": {"type": "between_tools"}})
 
-    assert invoke_async.call_args.kwargs["thinking"] == {"type": "between_tools"}
+    assert model_call.call_args.kwargs["thinking"] == {"type": "between_tools"}
 
 
 @pytest.mark.asyncio
 async def test_caps_the_summary_length():
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
 
     with patch.object(settings, "compaction_max_summary_tokens", 1234):
-        await run_compaction(invoke_async)
+        await run_compaction(model_call)
 
-    assert invoke_async.call_args.kwargs["max_tokens"] == 1234
+    assert model_call.call_args.kwargs["max_tokens"] == 1234
 
 
 @pytest.mark.asyncio
 async def test_writes_the_compaction_row():
-    invoke_async = AsyncMock(
+    model_call = AsyncMock(
         return_value=SimpleNamespace(
             content=[SimpleNamespace(type="text", text="Earlier the user asked about pensions.")],
             stop_reason="end_turn",
@@ -172,7 +181,7 @@ async def test_writes_the_compaction_row():
         )
     )
 
-    compaction, session = await run_compaction(invoke_async, up_to_message_id=42)
+    compaction, session = await run_compaction(model_call, up_to_message_id=42)
 
     assert compaction is not None
     assert compaction.chat_id == 1
@@ -198,11 +207,11 @@ async def test_no_session_is_open_during_the_llm_call():
     session = make_session()
     open_during_call = []
 
-    async def invoke_async(*args, **kwargs):
+    async def model_call(*args, **kwargs):
         open_during_call.append(session.open_sessions)
         return make_response()
 
-    compaction, _ = await run_compaction(invoke_async, session=session)
+    compaction, _ = await run_compaction(model_call, session=session)
 
     assert compaction is not None
     assert open_during_call == [0]
@@ -211,13 +220,13 @@ async def test_no_session_is_open_during_the_llm_call():
 @pytest.mark.asyncio
 async def test_skips_when_the_lock_is_already_held():
     """Another task is already compacting this chat — no LLM call, no second row."""
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
     session = make_session(lock_acquired=False)
 
-    compaction, session = await run_compaction(invoke_async, session=session)
+    compaction, session = await run_compaction(model_call, session=session)
 
     assert compaction is None
-    invoke_async.assert_not_awaited()
+    model_call.assert_not_awaited()
     session.add.assert_not_called()
     # Only the failed acquire attempt — nothing to release, since nothing was acquired.
     assert session.execute.await_count == 1
@@ -226,21 +235,21 @@ async def test_skips_when_the_lock_is_already_held():
 @pytest.mark.asyncio
 async def test_skips_when_the_previous_compaction_already_covers_the_cut_point():
     """Idempotence: no LLM call, no second row, no double-counted compaction."""
-    invoke_async = AsyncMock(return_value=make_response())
+    model_call = AsyncMock(return_value=make_response())
     session = make_session(previous_compaction=SimpleNamespace(up_to_message_id=50))
 
-    compaction, session = await run_compaction(invoke_async, session=session, up_to_message_id=42)
+    compaction, session = await run_compaction(model_call, session=session, up_to_message_id=42)
 
     assert compaction is None
-    invoke_async.assert_not_awaited()
+    model_call.assert_not_awaited()
     session.add.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_discards_an_empty_summary():
-    invoke_async = AsyncMock(return_value=make_response("   "))
+    model_call = AsyncMock(return_value=make_response("   "))
 
-    compaction, session = await run_compaction(invoke_async)
+    compaction, session = await run_compaction(model_call)
 
     assert compaction is None
     session.add.assert_not_called()
@@ -250,10 +259,10 @@ async def test_discards_an_empty_summary():
 @pytest.mark.parametrize("stop_reason", ["tool_use", "max_tokens"])
 async def test_discards_a_summary_that_did_not_end_cleanly(stop_reason, caplog):
     """A preamble before a tool call, or a truncated summary, must never replace the history."""
-    invoke_async = AsyncMock(return_value=make_response("I'll check the guidance first.", stop_reason=stop_reason))
+    model_call = AsyncMock(return_value=make_response("I'll check the guidance first.", stop_reason=stop_reason))
 
     with caplog.at_level(logging.ERROR, logger="app.compaction.service"):
-        compaction, session = await run_compaction(invoke_async)
+        compaction, session = await run_compaction(model_call)
 
     assert compaction is None
     session.add.assert_not_called()
@@ -263,14 +272,14 @@ async def test_discards_a_summary_that_did_not_end_cleanly(stop_reason, caplog):
 
 @pytest.mark.asyncio
 async def test_retries_with_a_shorter_summary_request_when_truncated():
-    invoke_async = AsyncMock(
+    model_call = AsyncMock(
         side_effect=[make_response("A long summary that got cu", stop_reason="max_tokens"), make_response("Short.")]
     )
 
-    compaction, session = await run_compaction(invoke_async)
+    compaction, session = await run_compaction(model_call)
 
-    assert invoke_async.call_count == 2
-    first_messages, retry_messages = (call.args[0] for call in invoke_async.call_args_list)
+    assert model_call.call_count == 2
+    first_messages, retry_messages = (call.args[0] for call in model_call.call_args_list)
     assert retry_messages[:-1] == FORMATTED_MESSAGES
     assert retry_messages[-1]["content"].startswith(CONVERSATION_COMPACTION_INSTRUCTION)
     assert retry_messages[-1]["content"] != first_messages[-1]["content"]
@@ -280,41 +289,53 @@ async def test_retries_with_a_shorter_summary_request_when_truncated():
 
 
 @pytest.mark.asyncio
+async def test_retry_asks_for_half_the_limit_but_allows_all_of_it():
+    model_call = AsyncMock(side_effect=[make_response("Cut of", stop_reason="max_tokens"), make_response("Short.")])
+
+    with patch.object(settings, "compaction_max_summary_tokens", 5000):
+        await run_compaction(model_call)
+
+    retry = model_call.call_args
+    assert "within 2500 tokens" in retry.args[0][-1]["content"]
+    assert retry.kwargs["max_tokens"] == 5000
+
+
+@pytest.mark.asyncio
 async def test_retries_only_once_and_discards_if_still_truncated():
-    invoke_async = AsyncMock(return_value=make_response("Still too lo", stop_reason="max_tokens"))
+    model_call = AsyncMock(return_value=make_response("Still too lo", stop_reason="max_tokens"))
 
-    compaction, session = await run_compaction(invoke_async)
+    compaction, session = await run_compaction(model_call)
 
-    assert invoke_async.call_count == 2
+    assert model_call.call_count == 2
     assert compaction is None
     session.add.assert_not_called()
 
 
 @pytest.mark.asyncio
 async def test_does_not_retry_for_tool_use():
-    invoke_async = AsyncMock(return_value=make_response("I'll check first.", stop_reason="tool_use"))
+    model_call = AsyncMock(return_value=make_response("I'll check first.", stop_reason="tool_use"))
 
-    await run_compaction(invoke_async)
+    await run_compaction(model_call)
 
-    assert invoke_async.call_count == 1
+    assert model_call.call_count == 1
 
 
 @pytest.mark.asyncio
 async def test_swallows_llm_failures():
     """Compaction is best effort — a failure must never surface to the user's turn."""
-    invoke_async = AsyncMock(side_effect=RuntimeError("bedrock is down"))
+    model_call = AsyncMock(side_effect=RuntimeError("bedrock is down"))
 
-    compaction, _ = await run_compaction(invoke_async)
+    compaction, _ = await run_compaction(model_call)
 
     assert compaction is None
 
 
 @pytest.mark.asyncio
 async def test_releases_the_lock_even_on_llm_failure():
-    invoke_async = AsyncMock(side_effect=RuntimeError("bedrock is down"))
+    model_call = AsyncMock(side_effect=RuntimeError("bedrock is down"))
     session = make_session()
 
-    await run_compaction(invoke_async, session=session)
+    await run_compaction(model_call, session=session)
 
     # acquire, get_latest, release — the release still happens despite the LLM error.
     assert session.execute.await_count == 3

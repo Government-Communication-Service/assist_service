@@ -248,13 +248,14 @@ class AppSettings(BaseSettings):
     # --- compaction ---
     compaction_enabled: bool = True
     compaction_token_threshold: int = 120_000
-    compaction_max_summary_tokens: int = 12_000
+    compaction_max_summary_tokens: int = 24_000
     # Never compact until at least this many messages since the last compaction
     compaction_min_messages: int = 4
     # Feature flag — when False, summaries are written but not used.
     compaction_use_conversation_summary: bool = True
-    # A compaction lock older than this is treated as stale and can be reacquired
-    compaction_lock_stale_after_minutes: int = 5
+    # A compaction lock older than this is treated as stale and can be reacquired. Must be longer than
+    # two calls of compaction_max_summary_tokens at the slowest output speed (about 130 tokens a second).
+    compaction_lock_stale_after_minutes: int = 10
     compaction_cache_control_enabled: bool = True
 
     # --- prompt caching (conversation) ---
