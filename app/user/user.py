@@ -33,6 +33,7 @@ from app.document_upload.personal_document_parser import (
 from app.opensearch.service import AsyncOpenSearchOperations
 from app.schemas.text import strip_to_single_line
 from app.user.chat_options import CHAT_OPTION_FIELDS, get_current_chat_options, set_chat_options
+from app.user.exceptions import UserNotFoundError
 from app.user.schemas import (
     ChatOptionsResponse,
     DocumentResponse,
@@ -99,12 +100,12 @@ async def update_user(
         POST /user/{user_uuid}
 
     Raises:
-        HTTPException: 404 if user not found
+        UserNotFoundError: 404 if user not found
         HTTPException: 422 if validation fails
     """
     result = await DbOperations.update_user(db_session, user_uuid, userinput)
     if not result.success:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result.message)
+        raise UserNotFoundError(f"User not found: {user_uuid}")
     return result
 
 

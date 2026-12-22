@@ -136,6 +136,7 @@ class TestUserManagement:
             api.update_user(nonexistent_uuid), json=self._update_payload(), headers=auth_token_only_headers
         )
         assert response.status_code == 404
+        assert response.json() == {"detail": "User not found"}
 
     async def test_update_user_with_token_only_when_session_check_off(self, async_client, auth_token_only_headers):
         user_uuid = str(uuid.uuid4())
