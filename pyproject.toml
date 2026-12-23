@@ -25,6 +25,8 @@ dependencies = [
     "requests~=2.34",
     # Not imported directly (pulled in by httpx, requests and opensearch-py); listed to enforce a security floor.
     "certifi>=2026.10.18",
+    # Verifies JWTs signed by the dashboard (EdDSA needs the crypto extra)
+    "pyjwt[crypto]~=2.15",
 
     # Logging
     "bugsnag~=4.7.1",

@@ -3,6 +3,7 @@ from typing import Sequence
 
 from fastapi import APIRouter
 
+import app.analytics.routes as analytics
 import app.auth.routes as auth
 import app.central_guidance.routes as central_guidance
 import app.chat.routes as chat
@@ -41,4 +42,5 @@ routers = [
     RouterConfig(themes_use_cases.router, "/v1", ["Themes / Use Cases"]),
     RouterConfig(central_guidance.router, "/v1", ["Central RAG"]),
     RouterConfig(document_upload.router, "/v1", ["Document Management"]),
+    RouterConfig(analytics.router, "/v1", ["Analytics Export"]),
 ]

@@ -66,3 +66,15 @@ def test_bugsnag_logger_disabled():
             with patch("app.logs.DISABLE_BUGSNAG_LOGGING", True):
                 logger = BugsnagLogger()
                 assert not logger.BUGSNAG_ENABLED
+
+
+def test_bugsnag_filters_credentials(monkeypatch):
+    configured = {}
+    monkeypatch.setattr("app.logs.bugsnag_logger.bugsnag.configure", lambda **kwargs: configured.update(kwargs))
+    monkeypatch.setattr("app.logs.BUGSNAG_API_KEY", "key")
+    monkeypatch.setattr("app.logs.BUGSNAG_RELEASE_STAGE", "test")
+    monkeypatch.setattr("app.logs.DISABLE_BUGSNAG_LOGGING", False)
+
+    BugsnagLogger()
+
+    assert {"authorization", "Auth-Token"} <= set(configured["params_filters"])

@@ -79,3 +79,19 @@ class SessionUuidNotInDatabaseError(AppError):
     status_code = 404
     detail = "Session not found"
     expected = True
+
+
+class BearerTokenInvalidError(AppError):
+    """Triggered when a bearer JWT is missing, malformed, expired, or not signed by an active trusted key."""
+
+    status_code = 401
+    detail = "Bearer token invalid"
+    expected = True
+
+
+class BearerTokenScopeError(AppError):
+    """Triggered when a valid bearer JWT doesn't grant the scope the endpoint needs."""
+
+    status_code = 403
+    detail = "Bearer token lacks the required scope"
+    expected = True

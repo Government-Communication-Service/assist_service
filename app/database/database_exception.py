@@ -27,6 +27,13 @@ class DatabaseExceptionErrorCode(Enum):
     DEFAULT = auto()
 
 
+class ReplicaNotConfiguredError(AppError):
+    """Triggered when a replica session is requested but postgres_replica_host isn't set."""
+
+    status_code = 503
+    detail = "Read replica is not configured"
+
+
 class DatabaseError(AppError):
     """Database operation failure. Not-found codes map to 404; every other code is a 500."""
 

@@ -67,6 +67,16 @@ class ENDPOINTS:
     # Add new endpoint for cleaning up expired message content
     CHAT_CLEANUP_EXPIRED_CONTENT = "/chats/messages/content/expired"
 
+    # Analytics export for the dashboard warehouse
+    ANALYTICS_USERS = "/analytics/users"
+    ANALYTICS_CHATS = "/analytics/chats"
+    ANALYTICS_CHAT_CLASSIFICATIONS = "/analytics/chat-classifications"
+    ANALYTICS_MESSAGES = "/analytics/messages"
+    ANALYTICS_TOOL_CALLS = "/analytics/tool-calls"
+    ANALYTICS_LLM_CALLS = "/analytics/llm-calls"
+    ANALYTICS_DOCUMENT_UPLOADS = "/analytics/document-uploads"
+    ANALYTICS_MODELS = "/analytics/models"
+
     def build_url(self, pattern: str, **kwargs) -> str:
         """Builds a URL from a pattern and keyword arguments to replace placeholders."""
         return f"{self.api_version}{pattern.format(**kwargs)}"
@@ -202,3 +212,6 @@ class ENDPOINTS:
 
     def sync_central_index(self) -> str:
         return self.build_url(self.CENTRAL_RAG_SYNC)
+
+    def analytics(self, entity: str) -> str:
+        return f"{self.api_version}/analytics/{entity}"

@@ -69,12 +69,18 @@ class AppSettings(BaseSettings):
     postgres_password: SecretStr
     opensearch_password: SecretStr
     bugsnag_api_key: SecretStr | None = None
+    # The analytics export's pseudonym and cursor keys are derived from this; the routes return 503 while it's unset.
+    # Changing it changes every exported ID, so the warehouse must reload in full.
+    analytics_secret_key: SecretStr | None = None
 
     # --- database ---
     postgres_db: str = "copilot"
     postgres_user: str = "postgres"
     postgres_host: str = "postgres"
     postgres_port: int = 5432
+    # Read replica for the analytics export, which returns 503 while it's unset. An environment without a replica
+    # can set it to postgres_host.
+    postgres_replica_host: str | None = None
     # Verify the server certificate and hostname against the RDS CA bundle (sslmode=verify-full).
     # docker-compose and CI set this false: their Postgres has no TLS.
     postgres_verify_ssl: bool = True
@@ -180,6 +186,62 @@ class AppSettings(BaseSettings):
     # When True, PUT /v1/user/{user_uuid} needs a matching User-Key-UUID header and that user's Session-Auth.
     # Off by default until the frontend sends both headers on that call.
     user_update_requires_session_auth: bool = False
+    # Bearer JWTs (app/auth/jwt.py). Trusted public keys and their policies are in the jwt_trusted_key table.
+    jwt_audience: str = "copilot-api"
+    jwt_leeway_seconds: int = 30
+    # How long a trusted key is cached per worker, so a revocation takes up to this long to apply.
+    jwt_key_cache_seconds: int = 60
+
+    # --- analytics export ---
+    analytics_db_pool_size: int = 2
+    analytics_statement_timeout_ms: int = 30000
+    # Rows newer than this are withheld, so transactions still open when a page is read can't commit rows
+    # behind the cursor.
+    analytics_safety_margin_seconds: int = 300
+    # Longer for messages: a user message is inserted when its turn starts and gets its token counts when the turn
+    # ends. Must exceed the longest turn (agent_loop_* limits), or the counts are exported before they're filled in.
+    analytics_message_safety_margin_seconds: int = 3600
+    analytics_page_limit_default: int = 5000
+    analytics_page_limit_max: int = 20000
+    # Bands only ever get coarser between versions; a finer band needs a full warehouse reload.
+    # Keys are lower-cased and trimmed. Unmapped values export as null.
+    analytics_bands_version: str = "1"
+    analytics_grade_bands: dict[str, str] = {
+        "administrative assistant (aa)": "junior",
+        "aa": "junior",
+        "a": "junior",
+        "administrative officer (ao)": "junior",
+        "ao": "junior",
+        "executive officer (eo)": "junior",
+        "eo": "junior",
+        "higher executive officer (heo)": "middle",
+        "heo": "middle",
+        "senior executive officer (seo)": "middle",
+        "seo": "middle",
+        "grade 7": "senior",
+        "g7": "senior",
+        "grade 6": "senior",
+        "g6": "senior",
+        "senior civil servants (scs)": "scs",
+        "senior civil servant": "scs",
+        "scs": "scs",
+    }
+    analytics_nations: dict[str, str] = {
+        "london": "England",
+        "east of england": "England",
+        "east midlands": "England",
+        "west midlands": "England",
+        "north east": "England",
+        "north west": "England",
+        "south east": "England",
+        "south west": "England",
+        "yorkshire and the humber": "England",
+        "north": "England",
+        "south": "England",
+        "scotland": "Scotland",
+        "wales": "Wales",
+        "northern ireland": "Northern Ireland",
+    }
 
     # --- monitoring ---
     bugsnag_release_stage: str | None = None
@@ -443,6 +505,11 @@ class AppSettings(BaseSettings):
         "bedrock_retry_backoff_max_seconds",
         "bedrock_retry_budget_seconds",
         "classification_title_max_attempts",
+        "jwt_key_cache_seconds",
+        "analytics_db_pool_size",
+        "analytics_statement_timeout_ms",
+        "analytics_page_limit_default",
+        "analytics_page_limit_max",
         mode="after",
     )
     @classmethod

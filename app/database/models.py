@@ -17,7 +17,7 @@ from sqlalchemy import (
     func,
     select,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.declarative import declarative_base, declared_attr
 from sqlalchemy.orm import column_property, relationship, sessionmaker
 from sqlalchemy.sql import text
@@ -710,6 +710,25 @@ class ChatClassificationMapping(Base):
     llm_internal_response_id = Column(Integer, ForeignKey("llm_internal_response.id"), nullable=True)
 
 
+class JwtTrustedKey(Base):
+    """A public key trusted to sign bearer JWTs, with the policy for tokens it signs.
+
+    Rows are added and revoked (deleted_at), never edited, so the table is the key history. A token's
+    header kid selects the row. Rotation runs two live rows under different kids.
+    """
+
+    __tablename__ = "jwt_trusted_key"
+
+    kid = Column(Text, nullable=False, unique=True)
+    issuer = Column(Text, nullable=False)
+    algorithm = Column(Text, nullable=False)
+    public_key = Column(Text, nullable=False)
+    # A token's effective scopes are its scope claim intersected with these.
+    allowed_scopes = Column(ARRAY(Text), nullable=False, server_default="{}")
+    max_token_lifetime_seconds = Column(Integer, nullable=False, server_default="300")
+    not_before = Column(DateTime, nullable=True)
+
+
 engine = create_engine(database_url(), hide_parameters=True)
 Session = sessionmaker(bind=engine)
 
@@ -730,4 +749,16 @@ Index(
     func.lower(Project.name),
     unique=True,
     postgresql_where=Project.deleted_at.is_(None),
+)
+
+# Keyset paging for the analytics export: facts and chats page on (created_at, id), dimensions on (updated_at, id).
+# Chats page on created_at because an updated_at index would stop HOT updates on every title and option change.
+Index("ix_message_created_at_id", Message.created_at, Message.id)
+Index("ix_tool_call_created_at_id", ToolCall.created_at, ToolCall.id)
+Index("ix_llm_internal_response_created_at_id", LlmInternalResponse.created_at, LlmInternalResponse.id)
+Index("ix_document_user_mapping_created_at_id", DocumentUserMapping.created_at, DocumentUserMapping.id)
+Index("ix_chat_created_at_id", Chat.created_at, Chat.id)
+Index("ix_user_updated_at_id", User.updated_at, User.id)
+Index(
+    "ix_chat_classification_mapping_updated_at_id", ChatClassificationMapping.updated_at, ChatClassificationMapping.id
 )

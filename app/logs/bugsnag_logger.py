@@ -42,14 +42,14 @@ class BugsnagLogger:
 
     def _configure_bugsnag(self):
         """
-        Configure Bugsnag with the API key and release stage. Filters sensitive parameters
-        like 'Auth-Token' from being logged by Bugsnag.
+        Configure Bugsnag with the API key and release stage. Adds 'Auth-Token' to Bugsnag's
+        default filters, which cover 'authorization' (bearer tokens), cookies and passwords.
         """
         bugsnag.configure(
             api_key=self.BUGSNAG_API_KEY,
             project_root=".",
             release_stage=self.BUGSNAG_RELEASE_STAGE,
-            params_filters=["Auth-Token"],
+            params_filters=[*bugsnag.configuration.params_filters, "Auth-Token"],
         )
 
     def _get_user_data_from_request_header(self, request: Request) -> dict:
